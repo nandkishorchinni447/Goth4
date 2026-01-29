@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Brain Reactor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#020617">
+
+<!-- PWA Manifest -->
+<link rel="manifest" href="data:application/json,{
+  &quot;name&quot;:&quot;Brain Reactor&quot;,
+  &quot;short_name&quot;:&quot;BrainReactor&quot;,
+  &quot;start_url&quot;:&quot;.&quot;,
+  &quot;display&quot;:&quot;standalone&quot;,
+  &quot;background_color&quot;:&quot;#020617&quot;,
+  &quot;theme_color&quot;:&quot;#020617&quot;
+}">
+
+<style>
+:root{
+  --bg:#020617;
+  --card:#0f172a;
+  --accent:#38bdf8;
+  --good:#22c55e;
+  --bad:#ef4444;
+  --text:#e5e7eb;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  font-family:system-ui,-apple-system,Segoe UI,Roboto;
+  background:radial-gradient(circle at top,#020617,#000);
+  color:var(--text);
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  height:100vh;
+}
+.app{
+  width:100%;
+  max-width:420px;
+  padding:16px;
+}
+h1{text-align:center;margin:8px 0}
+.card{
+  background:var(--card);
+  border-radius:16px;
+  padding:16px;
+  margin-top:12px;
+  box-shadow:0 0 30px #000;
+}
+button{
+  width:100%;
+  padding:14px;
+  margin-top:10px;
+  background:#020617;
+  color:white;
+  border:none;
+  border-radius:14px;
+  font-size:16px;
+}
+.task{
+  font-size:26px;
+  text-align:center;
+  margin:16px 0;
+}
+.options{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:10px;
+}
+.correct{background:var(--good)}
+.wrong{background:var(--bad)}
+.hidden{display:none}
+.small{text-align:center;font-size:12px;opacity:.6}
+.progress{
+  height:6px;
+  background:#020617;
+  border-radius:10px;
+  overflow:hidden;
+  margin-top:8px;
+}
+.bar{
+  height:100%;
+  width:100%;
+  background:linear-gradient(90deg,var(--accent),#60a5fa);
+}
+.stats{
+  display:flex;
+  justify-content:space-between;
+  font-size:13px;
+}
+</style>
+</head>
+
+<body>
+<div class="app">
+
+<h1>🧠 Brain Reactor</h1>
+
+<div class="stats">
+  <div>Score: <span id="score">0</span></div>
+  <div>Accuracy: <span id="acc">100%</span></div>
+  <div>Mode: <span id="mode">Solo</span></div>
+</div>
+
+<div class="progress"><div class="bar" id="bar"></div></div>
+
+<div class="card" id="menu">
+  <button onclick="startSolo()">Solo</button>
+  <button onclick="startOnline()">Online 1v1</button>
+  <button onclick="showLeaderboard()">Leaderboard</button>
+</div>
+
+<div class="card hidden" id="game">
+  <div class="task" id="task"></div>
+  <div class="options" id="options"></div>
+</div>
+
+<div class="card hidden" id="over">
+  <h3 id="finalScore"></h3>
+  <h2 id="brainAge"></h2>
+  <button onclick="rewardedAd()">Watch Ad (+Bonus)</button>
+  <button onclick="restart()">Play Again</button>
+</div>
+
+<div class="card hidden" id="leaderboard">
+  <h3>🌍 Global Leaderboard</h3>
+  <div id="boardList"></div>
+  <button onclick="back()">Back</button>
+</div>
+
+<div class="small">Train speed • focus • logic</div>
+
+</div>
+
+<script>
+/* =======================
+   CORE STATE
+======================= */
+let score=0, correct=0, total=0;
+let difficulty=1;
+let timeLimit=3000;
+let timer, answer;
+let questionStart=0;
+let online=false;
+
+/* =======================
+   TASKS
+======================= */
+const tasks=[
+()=>{let a=r(1,9),b=r(1,9);answer=a+b;return `${a} + ${b}`},
+()=>{let c=["RED","BLUE","GREEN"];
+ let w=c[r(0,2)],d=c[r(0,2)];
+ answer=(w===d?"YES":"NO");
+ return `<span style="color:${d.toLowerCase()}">${w}</span><br>Match?`},
+()=>{let a=["⬆️","⬇️","⬅️","➡️"];answer=a[r(0,3)];return "Tap "+answer}
+];
+
+/* =======================
+   GAME FLOW
+======================= */
+function startSolo(){
+ online=false;
+ document.getElementById("mode").textContent="Solo";
+ start();
+}
+
+function startOnline(){
+ online=true;
+ document.getElementById("mode").textContent="Online";
+ alert("Online mode ready.\nConnect Firebase to activate real multiplayer.");
+ start();
+}
+
+function start(){
+ score=correct=total=0;
+ updateStats();
+ document.getElementById("menu").classList.add("hidden");
+ document.getElementById("over").classList.add("hidden");
+ document.getElementById("game").classList.remove("hidden");
+ next();
+}
+
+function next(){
+ total++;
+ adjustDifficulty();
+ let q=tasks[r(0,tasks.length-1)]();
+ document.getElementById("task").innerHTML=q;
+ buildOptions();
+ startTimer();
+ questionStart=Date.now();
+}
+
+function buildOptions(){
+ let o=document.getElementById("options");
+ o.innerHTML="";
+ let arr=[answer];
+ while(arr.length<4){
+   let f=Math.random()>0.5?r(1,18):["YES","NO","⬆️","⬇️","⬅️","➡️"][r(0,5)];
+   if(!arr.includes(f))arr.push(f);
+ }
+ arr.sort(()=>Math.random()-0.5);
+ arr.forEach(v=>{
+   let b=document.createElement("button");
+   b.innerHTML=v;
+   b.onclick=()=>select(v,b);
+   o.appendChild(b);
+ });
+}
+
+function select(v,b){
+ clearInterval(timer);
+
+ let reaction=Date.now()-questionStart;
+ if(reaction<200){ flagCheat(); return; }
+
+ if(v==answer){
+   b.classList.add("correct");
+   score+=10*difficulty;
+   correct++;
+   setTimeout(next,250);
+ }else{
+   b.classList.add("wrong");
+   endGame();
+ }
+ updateStats();
+}
+
+function startTimer(){
+ let start=Date.now();
+ timer=setInterval(()=>{
+   let p=1-(Date.now()-start)/timeLimit;
+   document.getElementById("bar").style.width=(p*100)+"%";
+   if(p<=0){clearInterval(timer);endGame();}
+ },30);
+}
+
+function endGame(){
+ document.getElementById("game").classList.add("hidden");
+ document.getElementById("over").classList.remove("hidden");
+
+ let acc=(correct/total)*100|0;
+ let brain=Math.max(13,60-(acc/2)-(score/20)|0);
+
+ document.getElementById("finalScore").textContent="Score: "+score;
+ document.getElementById("brainAge").textContent="🧠 Brain Age: "+brain;
+
+ saveScore(score,acc);
+ logEvent("game_over",{score,acc,brain});
+}
+
+/* =======================
+   AI DIFFICULTY
+======================= */
+function adjustDifficulty(){
+ let acc=correct/(total||1);
+ difficulty=Math.max(1,Math.min(5,Math.floor(acc*5)+1));
+ timeLimit=3000-(difficulty*400);
+}
+
+/* =======================
+   ANTI-CHEAT
+======================= */
+function flagCheat(){
+ alert("Suspicious activity detected.");
+ restart();
+}
+
+/* =======================
+   LEADERBOARD (LOCAL FALLBACK)
+======================= */
+function saveScore(s,acc){
+ let lb=JSON.parse(localStorage.getItem("br_lb")||"[]");
+ lb.push({s,acc});
+ lb.sort((a,b)=>b.s-a.s);
+ lb=lb.slice(0,10);
+ localStorage.setItem("br_lb",JSON.stringify(lb));
+}
+
+function showLeaderboard(){
+ document.getElementById("menu").classList.add("hidden");
+ document.getElementById("leaderboard").classList.remove("hidden");
+ let lb=JSON.parse(localStorage.getItem("br_lb")||"[]");
+ document.getElementById("boardList").innerHTML=
+   lb.map((e,i)=>`${i+1}. ${e.s}`).join("<br>");
+}
+
+/* =======================
+   MONETIZATION (HOOK)
+======================= */
+function rewardedAd(){
+ alert("🎥 Rewarded Ad\n(Integrate AdMob here)");
+ score+=20;
+ document.getElementById("finalScore").textContent="Score: "+score;
+}
+
+/* =======================
+   ANALYTICS (HOOK)
+======================= */
+function logEvent(name,data={}){
+ // Firebase analytics hook
+ console.log("Analytics:",name,data);
+}
+
+/* =======================
+   UI HELPERS
+======================= */
+function updateStats(){
+ document.getElementById("score").textContent=score;
+ document.getElementById("acc").textContent=(correct/total*100|0)+"%";
+}
+function restart(){
+ document.getElementById("over").classList.add("hidden");
+ document.getElementById("menu").classList.remove("hidden");
+}
+function back(){
+ document.getElementById("leaderboard").classList.add("hidden");
+ document.getElementById("menu").classList.remove("hidden");
+}
+function r(a,b){return Math.floor(Math.random()*(b-a+1))+a}
+</script>
+</body>
+</html>
